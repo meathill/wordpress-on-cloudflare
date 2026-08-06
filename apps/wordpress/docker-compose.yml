@@ -1,0 +1,68 @@
+# =============================================================================
+# 本地开发用 docker-compose：WordPress + MySQL 8
+#
+# 生产环境不使用本文件里的 db 服务，生产数据库是 TiDB Cloud Serverless
+# （见根目录 .env.example 的 WORDPRESS_DB_* / WP_DB_SSL 说明）。这里的 db
+# 服务只是本地开发替身，走同一套 WORDPRESS_DB_* 环境变量名，保证
+# wordpress 服务对接哪个数据库只是换环境变量，代码/镜像不变。
+#
+# env_file 指向根目录 .env（可选，不存在也不报错），所有 ${VAR} 若未在
+# .env / shell 环境中提供，都用下面的默认值兜底，保证不依赖 .env 也能
+# `docker compose up` 跑起来。
+# =============================================================================
+
+services:
+  wordpress:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    ports:
+      - '8080:80'
+    env_file:
+      - path: ../../.env
+        required: false
+    environment:
+      # -- 数据库：本地 MySQL，8.0，无 TLS --------------------------------
+      WORDPRESS_DB_HOST: db:3306
+      WORDPRESS_DB_USER: ${MYSQL_USER:-wp}
+      WORDPRESS_DB_PASSWORD: ${MYSQL_PASSWORD:-wp}
+      WORDPRESS_DB_NAME: ${MYSQL_DATABASE:-wordpress}
+      # WP_DB_COLLATE 通过 WORDPRESS_DB_COLLATE 生效，原因见 Dockerfile 注释
+      # （官方 wp-config-docker.php 已原生支持该变量，不走 WORDPRESS_CONFIG_EXTRA）。
+      WORDPRESS_DB_COLLATE: ${WP_DB_COLLATE:-utf8mb4_general_ci}
+      WP_DB_SSL: '0'
+      # -- 站点 / 运行行为 --------------------------------------------------
+      WP_DISABLE_CRON: '0'
+      WP_DISALLOW_FILE_MODS: '1'
+      WORDPRESS_DEBUG: '1'
+    depends_on:
+      db:
+        condition: service_healthy
+
+  db:
+    image: mysql:8.0
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=${WP_DB_COLLATE:-utf8mb4_general_ci}
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-root}
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-wordpress}
+      MYSQL_USER: ${MYSQL_USER:-wp}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:-wp}
+    volumes:
+      # 持久化到本地目录，.gitignore 已忽略 apps/wordpress/data。
+      - ./data:/var/lib/mysql
+    healthcheck:
+      test:
+        - CMD
+        - mysqladmin
+        - ping
+        - -h
+        - localhost
+        - -u
+        - root
+        - -p${MYSQL_ROOT_PASSWORD:-root}
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 10s

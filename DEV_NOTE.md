@@ -13,8 +13,10 @@
 
 ## 踩坑记录
 
-（暂无，后续迭代中持续补充）
+- **全新安装后 `/wp-json/*` 返回 404**：WordPress 默认使用「朴素」永久链接，REST API 路由不生效（`?rest_route=/...` 可用）。解决：安装后执行 `wp rewrite structure '/%postname%/' --hard`。生产环境初始化时不要遗漏这一步。
+- **`DB_COLLATE` 不能放进 `WORDPRESS_CONFIG_EXTRA`**：官方 wp-config-docker.php 在 eval 之前已无条件 define，重复 define 只会产生 warning 且不生效。应使用镜像原生的 `WORDPRESS_DB_COLLATE` 环境变量。
 
 ## 基建知识
 
-（暂无，后续迭代中持续补充）
+- **本地冷启动参考值**：官方镜像 entrypoint 把 /usr/src/wordpress 同步到 /var/www/html 后，本机从容器启动到 80 端口可响应约 1.2s（Apple Silicon，本地镜像），远低于 Cloudflare `startAndWaitForPorts` 的 20s 窗口；生产实测待阶段 2。
+- **容器内临时 wp-cli**：`docker compose exec wordpress` 下载 wp-cli.phar 后可用 `php wp-cli.phar --allow-root --path=/var/www/html ...` 执行插件激活、rewrite 等操作，无需把 wp-cli 打进镜像。

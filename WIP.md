@@ -13,12 +13,12 @@
 
 ## 阶段 1：WordPress 镜像 + 本地 docker-compose
 
-- [ ] 编写 `apps/wordpress/Dockerfile`（基于官方 `wordpress:apache` 固定 tag）
-- [ ] 固化必装插件（WooCommerce、Advanced Media Offloader、TiDB Compatibility 等）到镜像
-- [ ] 编写 `docker-compose.yml`（本地 MySQL + WordPress，全部走 env 变量）
-- [ ] DB 配置全 env 化，验证本地可正常安装/登录 wp-admin
-- [ ] 编写 `apps/wordpress/mu-plugins` 中的必装 mu-plugin（DB SSL、常量注入等）
-- [ ] 本地跑通 WooCommerce 基本下单流程
+- [x] 编写 `apps/wordpress/Dockerfile`（基于官方 `wordpress:7.0.2-php8.3-apache` 固定 tag）
+- [x] 固化必装插件（WooCommerce 11.0.0、TiDB Compatibility 1.0.2、Advanced Media Offloader 4.4.4）到镜像
+- [x] 编写 `docker-compose.yml`（本地 MySQL 8.0 + WordPress，全部走 env 变量，不依赖 .env 也能跑）
+- [x] DB 配置全 env 化（`WORDPRESS_CONFIG_EXTRA` 烤进镜像，运行期行为由 getenv 驱动），安装向导跑通（后续人工完成实际安装/登录 wp-admin）
+- [ ] 编写 `apps/wordpress/mu-plugins` 中的必装 mu-plugin（DB SSL、常量注入等）—— 当前直接用 `WORDPRESS_CONFIG_EXTRA` 覆盖，暂不需要 mu-plugin，视后续需求决定是否补充
+- [ ] 本地跑通 WooCommerce 基本下单流程（不属于本阶段，留待安装完成后验证）
 
 ## 阶段 2：gateway Worker + Cloudflare Containers 部署
 

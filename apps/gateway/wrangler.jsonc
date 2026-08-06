@@ -1,6 +1,8 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "woc-gateway",
+  // 部署到 Meathill 个人账号（需 Workers Paid，Containers 硬性要求）
+  "account_id": "fdc63eeea83ae8f5234357308b9a638b",
   "main": "src/index.ts",
   // Workers 运行时行为的冻结日期，升级前请对照 changelog 确认无破坏性变更
   "compatibility_date": "2026-08-01",

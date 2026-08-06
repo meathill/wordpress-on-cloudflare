@@ -50,6 +50,49 @@ describe('buildContainerEnvVars', () => {
     expect(envVars.WP_DISALLOW_FILE_MODS).toBe('0');
   });
 
+  // 回归：secret 未注入时，值为 undefined 的键会被库原样塞进 startConfig.env，
+  // 导致容器在 Cloudflare 上启动数秒即退出。任何情况下返回值都不能含 undefined。
+  it('secrets 全缺失时只返回 vars 兜底项', () => {
+    const envVars = buildContainerEnvVars({});
+
+    expect(envVars).toEqual({
+      WORDPRESS_DB_COLLATE: 'utf8mb4_general_ci',
+      WP_DB_SSL: '1',
+      WP_DISABLE_CRON: '1',
+      WP_DISALLOW_FILE_MODS: '1',
+    });
+  });
+
+  it('secrets 全缺失时返回对象里没有任何 undefined 值', () => {
+    const envVars = buildContainerEnvVars({});
+
+    expect(Object.values(envVars).every((value) => typeof value === 'string')).toBe(true);
+    for (const key of ['WORDPRESS_DB_HOST', 'WORDPRESS_DB_USER', 'WP_HOME']) {
+      expect(envVars).not.toHaveProperty(key);
+    }
+  });
+
+  it('secrets 部分缺失时只传已注入的那几个', () => {
+    const envVars = buildContainerEnvVars({
+      WORDPRESS_DB_HOST: 'db.example.com:4000',
+      WP_HOME: 'https://shop.example.com',
+    });
+
+    expect(envVars.WORDPRESS_DB_HOST).toBe('db.example.com:4000');
+    expect(envVars.WP_HOME).toBe('https://shop.example.com');
+    expect(envVars).not.toHaveProperty('WORDPRESS_DB_USER');
+    expect(envVars).not.toHaveProperty('WORDPRESS_DB_PASSWORD');
+    expect(envVars).not.toHaveProperty('WORDPRESS_DB_NAME');
+  });
+
+  it('secret 为空串时视为未注入，不传给容器', () => {
+    const envVars = buildContainerEnvVars(makeMinimalEnv({ WP_HOME: '', WORDPRESS_DB_USER: '' }));
+
+    expect(envVars).not.toHaveProperty('WP_HOME');
+    expect(envVars).not.toHaveProperty('WORDPRESS_DB_USER');
+    expect(envVars.WORDPRESS_DB_HOST).toBe('gateway01.example.prod.aws.tidbcloud.com:4000');
+  });
+
   it('未配置 R2 时完全不传 ADVMO_* 变量', () => {
     const envVars = buildContainerEnvVars(makeMinimalEnv());
 

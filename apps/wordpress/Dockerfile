@@ -93,4 +93,18 @@ COPY html/health.php /usr/src/wordpress/health.php
 # Cloudflare 反代下的 HTTPS 识别（X-Forwarded-Proto）官方 wp-config-docker.php
 # 已经处理，这里不重复实现。
 # -----------------------------------------------------------------------------
+LABEL org.opencontainers.image.source="https://github.com/meathill/wordpress-on-cloudflare"
+
+# ---------------------------------------------------------------------------
+# 启动方式：bash 包装官方 entrypoint，而不是让 docker-entrypoint.sh 直接当 PID1。
+#
+# 实测（2026-08）：官方 ENTRYPOINT/CMD 组合在 Cloudflare Containers（Firecracker）
+# 上会让容器启动后数秒内退出，且本地 Docker / wrangler dev 均无法复现；
+# 改为 bash 作为 PID1、entrypoint 输出经管道 tee 后则稳定运行（对照实验确认，
+# 与镜像 digest 无关）。具体平台机制未知（疑似 PID1 信号处理或 console stdout
+# 写入问题），在平台修复前保持此包装。启动日志留在 /tmp/boot.log 供事后排查。
+# ---------------------------------------------------------------------------
+ENTRYPOINT []
+CMD ["bash", "-c", "set -o pipefail; docker-entrypoint.sh apache2-foreground 2>&1 | tee /tmp/boot.log; code=$?; echo \"ENTRYPOINT_EXIT=$code\" >> /tmp/boot.log; exit $code"]
+
 ENV WORDPRESS_CONFIG_EXTRA="if (getenv('WP_DB_SSL') === '1') { define('MYSQL_CLIENT_FLAGS', MYSQLI_CLIENT_SSL); } if (getenv('WP_HOME')) { define('WP_HOME', getenv('WP_HOME')); define('WP_SITEURL', getenv('WP_HOME')); } if (getenv('WP_DISABLE_CRON') === '1') { define('DISABLE_WP_CRON', true); } if (getenv('WP_DISALLOW_FILE_MODS') === '1') { define('DISALLOW_FILE_MODS', true); } if (getenv('ADVMO_CLOUDFLARE_R2_KEY')) { define('ADVMO_CLOUDFLARE_R2_KEY', getenv('ADVMO_CLOUDFLARE_R2_KEY')); } if (getenv('ADVMO_CLOUDFLARE_R2_SECRET')) { define('ADVMO_CLOUDFLARE_R2_SECRET', getenv('ADVMO_CLOUDFLARE_R2_SECRET')); } if (getenv('ADVMO_CLOUDFLARE_R2_BUCKET')) { define('ADVMO_CLOUDFLARE_R2_BUCKET', getenv('ADVMO_CLOUDFLARE_R2_BUCKET')); } if (getenv('ADVMO_CLOUDFLARE_R2_DOMAIN')) { define('ADVMO_CLOUDFLARE_R2_DOMAIN', getenv('ADVMO_CLOUDFLARE_R2_DOMAIN')); } if (getenv('ADVMO_CLOUDFLARE_R2_ENDPOINT')) { define('ADVMO_CLOUDFLARE_R2_ENDPOINT', getenv('ADVMO_CLOUDFLARE_R2_ENDPOINT')); }"

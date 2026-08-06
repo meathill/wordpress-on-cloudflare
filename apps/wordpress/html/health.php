@@ -44,6 +44,10 @@ if (str_contains($dbHostRaw, ':')) {
 // 连接方式与 wp-includes/class-wpdb.php 的 db_connect() 保持一致：
 // 仅通过 MYSQLI_CLIENT_SSL flag 声明使用 TLS，不额外调用 mysqli_ssl_set()，
 // 这样健康检查反映的连接行为才和 WordPress 实际使用的一致。
+// PHP 8.1+ 默认 MYSQLI_REPORT_ERROR|STRICT：连接失败抛异常而不是返回 false，
+// @ 压制不住异常，会变成 500。这里显式关闭，让失败走返回值分支输出 503。
+mysqli_report(MYSQLI_REPORT_OFF);
+
 $mysqli = mysqli_init();
 $flags = $useSsl ? MYSQLI_CLIENT_SSL : 0;
 

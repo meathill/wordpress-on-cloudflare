@@ -1,0 +1,79 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "woc-gateway",
+  "main": "src/index.ts",
+  // Workers 运行时行为的冻结日期，升级前请对照 changelog 确认无破坏性变更
+  "compatibility_date": "2026-08-01",
+
+  // ---------------------------------------------------------------------------
+  // Container：运行 WordPress 的容器
+  //
+  // image 指向 apps/wordpress/Dockerfile（相对本文件所在目录），
+  // image_build_context 指定构建上下文为 apps/wordpress，
+  // 因为 Dockerfile 里 `COPY html/health.php` 是相对构建上下文取文件的。
+  //
+  // 单写实例架构：WordPress 直接写数据库和本地临时磁盘，多实例会互相踩踏，
+  // 所以 max_instances 固定为 1，Worker 侧也固定用同一个逻辑 ID。
+  // standard-1（1/2 vCPU、4 GiB 内存、8 GB 磁盘）足够跑 Apache + PHP + WooCommerce。
+  // ---------------------------------------------------------------------------
+  "containers": [
+    {
+      "class_name": "WordPressContainer",
+      "image": "../wordpress/Dockerfile",
+      "image_build_context": "../wordpress",
+      "instance_type": "standard-1",
+      "max_instances": 1
+    }
+  ],
+
+  // Container 必须挂在一个 Durable Object binding 上，Worker 通过 env.WORDPRESS 访问
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "WORDPRESS",
+        "class_name": "WordPressContainer"
+      }
+    ]
+  },
+
+  // Container 型 Durable Object 必须使用 new_sqlite_classes 声明（不能用 new_classes）
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_sqlite_classes": ["WordPressContainer"]
+    }
+  ],
+
+  // ---------------------------------------------------------------------------
+  // Cron Trigger：每小时唤醒容器执行一次 wp-cron.php
+  //
+  // 镜像里 WP_DISABLE_CRON=1 关闭了 WordPress 内置的「随访问触发」伪 cron，
+  // 定时任务完全依赖这里的外部触发。容器休眠时该请求会顺带把它唤醒。
+  // ---------------------------------------------------------------------------
+  "triggers": {
+    "crons": ["0 * * * *"]
+  },
+
+  // 开启 Workers Logs，便于排查容器启动失败与 cron 执行情况
+  "observability": {
+    "enabled": true
+  },
+
+  // ---------------------------------------------------------------------------
+  // 非敏感配置项。敏感项不要写在这里，用 wrangler secret put 注入：
+  //   WORDPRESS_DB_HOST / WORDPRESS_DB_USER / WORDPRESS_DB_PASSWORD / WORDPRESS_DB_NAME
+  //   WP_HOME
+  //   ADVMO_CLOUDFLARE_R2_KEY / _SECRET / _BUCKET / _DOMAIN / _ENDPOINT（阶段 4 才需要）
+  // 可以直接跑 `pnpm --filter @woc/gateway exec node scripts/put-secrets.ts` 批量注入。
+  // ---------------------------------------------------------------------------
+  "vars": {
+    // 官方 wordpress 镜像原生支持的排序规则变量，与本地 docker-compose 保持一致
+    "WORDPRESS_DB_COLLATE": "utf8mb4_general_ci",
+    // TiDB Cloud Serverless 强制 TLS
+    "WP_DB_SSL": "1",
+    // 关闭 WP 内置伪 cron，改由上面的 Cron Trigger 驱动
+    "WP_DISABLE_CRON": "1",
+    // 生产环境插件/主题已固化进镜像，禁止后台在线安装与编辑
+    "WP_DISALLOW_FILE_MODS": "1"
+  }
+}

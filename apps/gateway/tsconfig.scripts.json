@@ -1,0 +1,12 @@
+{
+  // scripts/ 下的运维脚本跑在本机 Node 24 上，用的是 Node 全局而不是 Workers 运行时，
+  // 两套全局类型（比如 process、fetch）混在一个 program 里会互相打架，所以拆开检查。
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "lib": ["es2023"],
+    "module": "nodenext",
+    "moduleResolution": "nodenext",
+    "types": ["node"]
+  },
+  "include": ["scripts/**/*.ts"]
+}

@@ -1,0 +1,25 @@
+{
+  "compilerOptions": {
+    "target": "es2022",
+    "lib": ["es2022"],
+    "module": "es2022",
+    "moduleResolution": "bundler",
+    // wrangler types 生成的 Workers 运行时类型 + 全局 Env
+    "types": ["./worker-configuration.d.ts"],
+
+    "strict": true,
+    "noImplicitOverride": true,
+    "noUncheckedIndexedAccess": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+
+    "noEmit": true,
+    "isolatedModules": true,
+    "verbatimModuleSyntax": true,
+    "esModuleInterop": true,
+    "skipLibCheck": true,
+    "forceConsistentCasingInFileNames": true
+  },
+  // scripts/ 跑在 Node 上、用的是 Node 全局，单独由 tsconfig.scripts.json 检查
+  "include": ["src/**/*.ts", "worker-configuration.d.ts"]
+}

@@ -1,6 +1,6 @@
 # WIP - 开发计划
 
-当前进度：**阶段 1 WordPress 镜像 + 本地 docker-compose（进行中）**
+当前进度：**阶段 2 gateway Worker + Cloudflare Containers（代码与配置已完成，待部署验证）**
 
 ## 阶段 0：仓库初始化
 
@@ -22,8 +22,9 @@
 
 ## 阶段 2：gateway Worker + Cloudflare Containers 部署
 
-- [ ] `apps/gateway` 补齐 wrangler 配置与依赖，接入 Cloudflare Containers
-- [ ] Worker 路由请求到 Container，处理静态资源与健康检查
+- [x] `apps/gateway` 补齐 wrangler 配置与依赖，接入 Cloudflare Containers
+- [x] Worker 路由请求到 Container（固定实例 `wordpress-main`），健康检查走 `health.php`，
+      容器起不来时降级成 503 提示页；`wrangler deploy --dry-run` 已验证配置与镜像构建可通过
 - [ ] 配置 Workers Paid 账号下的 Container 部署（image push、部署脚本）
 - [ ] 验证生产环境可访问 wp-admin 与前台页面
 - [ ] 补充部署文档 `DEPLOYMENT.md`
@@ -46,8 +47,8 @@
 
 ## 阶段 5：Cron
 
-- [ ] 配置 Cloudflare Cron Trigger 定时唤醒 Container
-- [ ] Cron 触发调用 `wp-cron.php`
+- [x] 配置 Cloudflare Cron Trigger 定时唤醒 Container（随阶段 2 一起落地，`0 * * * *`）
+- [x] Cron 触发调用 `wp-cron.php`（`scheduled` handler，失败只记结构化日志不抛出）
 - [ ] 验证 WooCommerce 定时任务（库存、邮件队列等）正常执行
 - [ ] 监控与告警（Cron 失败时通知）
 

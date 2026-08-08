@@ -15,8 +15,9 @@
 
 - **全新安装后 `/wp-json/*` 返回 404**：WordPress 默认使用「朴素」永久链接，REST API 路由不生效（`?rest_route=/...` 可用）。解决：安装后执行 `wp rewrite structure '/%postname%/' --hard`。生产环境初始化时不要遗漏这一步。
 - **`DB_COLLATE` 不能放进 `WORDPRESS_CONFIG_EXTRA`**：官方 wp-config-docker.php 在 eval 之前已无条件 define，重复 define 只会产生 warning 且不生效。应使用镜像原生的 `WORDPRESS_DB_COLLATE` 环境变量。
-- **官方 WordPress 镜像的 ENTRYPOINT 在 Cloudflare Containers 上启动即死**：`docker-entrypoint.sh` 直接作 PID1 时，容器在 Firecracker 上启动后数秒退出（`startAndWaitForPorts` 端口探测撞上已停止的容器，Worker 侧表现为 fetch 抛 "The container is not running"），本地 Docker、QEMU 跑 amd64 镜像、`wrangler dev` 均无法复现。对照实验（新 digest + 官方 ENTRYPOINT 仍死；bash 包装则稳定）排除镜像推送损坏。解决：Dockerfile 里 `ENTRYPOINT []` + `CMD bash -c "docker-entrypoint.sh apache2-foreground 2>&1 | tee /tmp/boot.log; ..."`，bash 作为 PID1。平台侧机制未知，Containers 出 GA 后可回归验证。
-- **排障技巧：容器 stdout 拿不到时的「黑匣子」**：临时把 CMD 包装成 `entrypoint | tee /tmp/boot.log; php -S 0.0.0.0:80 -t /tmp`——entrypoint 崩溃后由 php -S 接管 80 端口，通过 Worker 直接 curl `/boot.log` 读崩溃现场，不需要任何平台日志权限。
+- **「容器启动即死」的真因：官方 entrypoint 冷启动复制太慢，不是崩溃**（2026-08-06 排障定案）：官方镜像 entrypoint 每次冷启动把 /usr/src/wordpress（约 1.4GB 含插件）tar 进 /var/www/html，本地 SSD 1.2s，但 Cloudflare standard-1（0.5 vCPU）上远超端口就绪窗口 → Worker 侧 `startAndWaitForPorts` 超时/楔死，表现为 503 或长时间挂起，酷似容器崩溃。黑匣子日志证明容器其实活着：复制完成、Apache 正常服务、平台探针（每 2-3s `GET /`）判定 healthy。**解决：构建期 `cp -a /usr/src/wordpress/. /var/www/html/` 预复制，entrypoint 检测到文件已存在会跳过运行时复制，冷启动降到秒级。** 途中排查过并被推翻的假设：镜像 arch（实为 amd64 无误）、镜像推送损坏、envVars undefined、PID1 信号处理（tini 也死）、console stdout 写入。
+- **不要用 bash 包装容器启动命令（PID1 SIGTERM 免疫陷阱）**：调试期间曾用 `ENTRYPOINT [] + CMD bash -c "entrypoint | tee ..."` 绕过，结果滚动发布时平台向 PID1 发 SIGTERM，bash 作为 PID1 默认免疫不退出，实例变僵尸占住单实例槽位，新版本永远调度不上去（`max_instances: 1` 时致命）。Apache 作 PID1 能正确处理 SIGTERM（日志可见 `caught SIGTERM, shutting down`），保持官方 ENTRYPOINT 原样即可。gateway 里加了带随机 token 的临时 destroy 路由用于解锁这种僵尸（阶段 6 移除）。
+- **排障技巧：容器 stdout 拿不到时的「黑匣子」**：临时把 CMD 包装成 `entrypoint > /tmp/out.log 2>&1; php -S 0.0.0.0:80 -t /tmp`——主进程退出后由 php -S 接管 80 端口，通过 Worker 直接 curl `/out.log` 读完整现场（本次就是靠它定案的），不需要任何平台日志权限。注意用完即删：这个兜底本身就是上一条的僵尸来源。
 - **`biome.json` 是严格 JSON，不能写 `//` 注释**：写了注释会导致配置解析失败，而 biome **不会报错退出**，是静默回落到默认风格（tab 缩进 + 双引号），一次 `biome check --write` 就会把全仓库重新格式化。需要注释请改用 `biome.jsonc`。
 
 ## 基建知识

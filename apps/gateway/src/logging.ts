@@ -10,6 +10,7 @@ export type GatewayLogEvent =
   | 'container.start'
   | 'container.stop'
   | 'container.error'
+  | 'container.destroyed'
   | 'request.failed'
   | 'cron.success'
   | 'cron.failed';

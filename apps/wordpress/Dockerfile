@@ -70,6 +70,19 @@ RUN set -eux; \
 COPY html/health.php /usr/src/wordpress/health.php
 
 # -----------------------------------------------------------------------------
+# 构建期预复制 WordPress 到 webroot，消除运行时复制
+#
+# 官方 entrypoint 冷启动时要把 /usr/src/wordpress（约 1.4GB，含插件）tar 进
+# /var/www/html。本地 SSD 上只要 1.2s，但在 Cloudflare Containers 的低配实例
+#（standard-1 = 0.5 vCPU）上远超端口就绪窗口，导致容器被反复判定启动失败。
+# 构建期直接复制后，entrypoint 检测到 wp-includes/version.php 已存在会跳过
+# 运行时复制，冷启动只剩 wp-config 生成 + apache 拉起（秒级）。
+# -----------------------------------------------------------------------------
+RUN set -eux; \
+    cp -a /usr/src/wordpress/. /var/www/html/; \
+    chown -R www-data:www-data /var/www/html
+
+# -----------------------------------------------------------------------------
 # 运行期 wp-config 扩展逻辑，烤进镜像的 ENV，由官方 wp-config-docker.php 在
 # 文件末尾 eval($configExtra) 执行。行为完全由 getenv() 结果驱动，本地/生产
 # 使用同一个镜像，只是环境变量取值不同。
@@ -96,15 +109,13 @@ COPY html/health.php /usr/src/wordpress/health.php
 LABEL org.opencontainers.image.source="https://github.com/meathill/wordpress-on-cloudflare"
 
 # ---------------------------------------------------------------------------
-# 启动方式：bash 包装官方 entrypoint，而不是让 docker-entrypoint.sh 直接当 PID1。
+# 启动方式：官方 ENTRYPOINT/CMD 原样（docker-entrypoint.sh → exec apache）。
 #
-# 实测（2026-08）：官方 ENTRYPOINT/CMD 组合在 Cloudflare Containers（Firecracker）
-# 上会让容器启动后数秒内退出，且本地 Docker / wrangler dev 均无法复现；
-# 改为 bash 作为 PID1、entrypoint 输出经管道 tee 后则稳定运行（对照实验确认，
-# 与镜像 digest 无关）。具体平台机制未知（疑似 PID1 信号处理或 console stdout
-# 写入问题），在平台修复前保持此包装。启动日志留在 /tmp/boot.log 供事后排查。
+# 排障结论（2026-08-06，详见 DEV_NOTE）：曾观察到的「容器启动即死」真因是
+# 官方 entrypoint 冷启动复制 1.4GB 文件在 0.5 vCPU 上远超端口就绪窗口，
+# 上面的构建期预复制已根除。不要用 bash 包装启动命令：bash 作为 PID1 对
+# SIGTERM 免疫，会让实例在滚动发布时变成僵尸、卡住新版本调度；Apache 作为
+# PID1 能正确处理 SIGTERM（优雅退出），保持官方行为即可。
 # ---------------------------------------------------------------------------
-ENTRYPOINT []
-CMD ["bash", "-c", "set -o pipefail; docker-entrypoint.sh apache2-foreground 2>&1 | tee /tmp/boot.log; code=$?; echo \"ENTRYPOINT_EXIT=$code\" >> /tmp/boot.log; exit $code"]
 
 ENV WORDPRESS_CONFIG_EXTRA="if (getenv('WP_DB_SSL') === '1') { define('MYSQL_CLIENT_FLAGS', MYSQLI_CLIENT_SSL); } if (getenv('WP_HOME')) { define('WP_HOME', getenv('WP_HOME')); define('WP_SITEURL', getenv('WP_HOME')); } if (getenv('WP_DISABLE_CRON') === '1') { define('DISABLE_WP_CRON', true); } if (getenv('WP_DISALLOW_FILE_MODS') === '1') { define('DISALLOW_FILE_MODS', true); } if (getenv('ADVMO_CLOUDFLARE_R2_KEY')) { define('ADVMO_CLOUDFLARE_R2_KEY', getenv('ADVMO_CLOUDFLARE_R2_KEY')); } if (getenv('ADVMO_CLOUDFLARE_R2_SECRET')) { define('ADVMO_CLOUDFLARE_R2_SECRET', getenv('ADVMO_CLOUDFLARE_R2_SECRET')); } if (getenv('ADVMO_CLOUDFLARE_R2_BUCKET')) { define('ADVMO_CLOUDFLARE_R2_BUCKET', getenv('ADVMO_CLOUDFLARE_R2_BUCKET')); } if (getenv('ADVMO_CLOUDFLARE_R2_DOMAIN')) { define('ADVMO_CLOUDFLARE_R2_DOMAIN', getenv('ADVMO_CLOUDFLARE_R2_DOMAIN')); } if (getenv('ADVMO_CLOUDFLARE_R2_ENDPOINT')) { define('ADVMO_CLOUDFLARE_R2_ENDPOINT', getenv('ADVMO_CLOUDFLARE_R2_ENDPOINT')); }"

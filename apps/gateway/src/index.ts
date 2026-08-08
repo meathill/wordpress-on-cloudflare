@@ -15,10 +15,24 @@ function getWordPressContainer(env: Env): DurableObjectStub<WordPressContainer> 
   return env.WORDPRESS.getByName(WORDPRESS_INSTANCE_NAME);
 }
 
+/**
+ * 【临时】强制销毁容器实例的管理入口，用于滚动发布被僵尸实例卡住时解锁
+ *（见 DEV_NOTE「PID1 对 SIGTERM 免疫」条目）。路径含随机 token 防误触，
+ * 阶段 6 收尾时移除。
+ */
+const ADMIN_DESTROY_PATH = '/__woc-admin-c13bbf63ca816484/destroy-container';
+
 /** 把访客请求转发给容器；容器起不来时降级成 503 提示页 */
 async function handleFetch(request: Request, env: Env): Promise<Response> {
   const requestId = resolveRequestId(request);
   const startedAt = Date.now();
+
+  if (new URL(request.url).pathname === ADMIN_DESTROY_PATH) {
+    const container = getWordPressContainer(env);
+    await container.destroy();
+    logEvent('container.destroyed', { requestId });
+    return new Response('container destroyed\n');
+  }
 
   try {
     const container = getWordPressContainer(env);
